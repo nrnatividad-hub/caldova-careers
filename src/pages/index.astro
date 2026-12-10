@@ -3,7 +3,12 @@ import { getCollection } from 'astro:content';
 import Layout from '../layouts/Layout.astro';
 import RoleCard from '../components/RoleCard.astro';
 import EmptyState from '../components/EmptyState.astro';
-import { sortByNewest } from '../lib/jobs';
+import {
+    ALL_FILTER_VALUE,
+    getDepartments,
+    getLocations,
+    sortByNewest,
+} from '../lib/jobs';
 import type { Job } from '../types/job';
 
 export const prerender = true;
@@ -12,6 +17,9 @@ const entries = await getCollection('jobs');
 const jobs: Job[] = sortByNewest(
     entries.map((entry) => ({ slug: entry.id, ...entry.data })),
 );
+const departments = getDepartments(jobs);
+const locations = getLocations(jobs);
+const jobsJson = JSON.stringify(jobs).replace(/</g, '\\u003c');
 ---
 
 <Layout title="Caldova Careers — Open roles">
@@ -26,15 +34,157 @@ const jobs: Job[] = sortByNewest(
 
     <h2 class="text-2xl font-medium mb-6 text-slate-100">Open roles</h2>
 
+    {jobs.length > 0 && (
+      <form
+        class="mb-8 grid gap-4 rounded-xl border border-slate-700/50 bg-slate-800/40 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        aria-label="Filter open roles"
+        onsubmit="return false"
+      >
+        <div>
+          <label
+            for="department-filter"
+            class="mb-2 block text-sm font-medium text-slate-300"
+          >
+            Department
+          </label>
+          <select
+            id="department-filter"
+            name="department"
+            class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            data-testid="department-filter"
+          >
+            <option value={ALL_FILTER_VALUE}>All departments</option>
+            {departments.map((department) => (
+              <option value={department}>{department}</option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            for="location-filter"
+            class="mb-2 block text-sm font-medium text-slate-300"
+          >
+            Location
+          </label>
+          <select
+            id="location-filter"
+            name="location"
+            class="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2 text-slate-100 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            data-testid="location-filter"
+          >
+            <option value={ALL_FILTER_VALUE}>All locations</option>
+            {locations.map((location) => (
+              <option value={location}>{location}</option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          class="rounded-lg border border-slate-600 px-4 py-2 font-medium text-slate-200 transition hover:border-blue-500 hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          data-testid="filter-reset"
+        >
+          Reset filters
+        </button>
+      </form>
+    )}
+
     {jobs.length === 0 ? (
       <EmptyState text="There are no open roles right now. Check back soon." />
     ) : (
-      <div
-        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
-        data-testid="roles-grid"
-      >
-        {jobs.map((job) => <RoleCard job={job} />)}
-      </div>
+      <>
+        <p
+          class="sr-only"
+          role="status"
+          aria-live="polite"
+          data-testid="filter-results-status"
+        >
+          {jobs.length} open roles
+        </p>
+        <div
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
+          data-testid="roles-grid"
+        >
+          {jobs.map((job) => <RoleCard job={job} />)}
+        </div>
+        <div data-testid="filter-empty-state" hidden>
+          <EmptyState text="No roles match these filters. Try a different department or location." />
+        </div>
+      </>
     )}
   </div>
+
+  {jobs.length > 0 && (
+    <>
+      <script id="jobs-data" type="application/json" set:html={jobsJson}></script>
+      <script>
+        import { filterJobs } from '../lib/jobs';
+        import type { Job } from '../types/job';
+
+        const jobsElement = document.querySelector<HTMLScriptElement>('#jobs-data');
+        const departmentFilter = document.querySelector<HTMLSelectElement>(
+          '[data-testid="department-filter"]',
+        );
+        const locationFilter = document.querySelector<HTMLSelectElement>(
+          '[data-testid="location-filter"]',
+        );
+        const resetButton = document.querySelector<HTMLButtonElement>(
+          '[data-testid="filter-reset"]',
+        );
+        const rolesGrid = document.querySelector<HTMLElement>(
+          '[data-testid="roles-grid"]',
+        );
+        const emptyState = document.querySelector<HTMLElement>(
+          '[data-testid="filter-empty-state"]',
+        );
+        const resultsStatus = document.querySelector<HTMLElement>(
+          '[data-testid="filter-results-status"]',
+        );
+
+        if (
+          jobsElement &&
+          departmentFilter &&
+          locationFilter &&
+          resetButton &&
+          rolesGrid &&
+          emptyState &&
+          resultsStatus
+        ) {
+          const allJobs = JSON.parse(jobsElement.textContent || '[]') as Job[];
+
+          /** Update card visibility, empty state, and the live result count. */
+          const applyFilters = (): void => {
+            const filteredJobs = filterJobs(
+              allJobs,
+              departmentFilter.value,
+              locationFilter.value,
+            );
+            const filteredIds = new Set(filteredJobs.map((job) => job.slug));
+
+            document
+              .querySelectorAll<HTMLElement>('[data-testid="role-card"]')
+              .forEach((card) => {
+                card.hidden = !filteredIds.has(card.dataset.jobId || '');
+              });
+
+            rolesGrid.hidden = filteredJobs.length === 0;
+            emptyState.hidden = filteredJobs.length !== 0;
+            resultsStatus.textContent =
+              `${filteredJobs.length} open role${filteredJobs.length === 1 ? '' : 's'}`;
+          };
+
+          departmentFilter.addEventListener('change', applyFilters);
+          locationFilter.addEventListener('change', applyFilters);
+          resetButton.addEventListener('click', () => {
+            departmentFilter.value = '';
+            locationFilter.value = '';
+            applyFilters();
+          });
+
+          applyFilters();
+        }
+      </script>
+    </>
+  )}
 </Layout>

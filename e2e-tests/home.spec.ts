@@ -51,4 +51,63 @@ test.describe('Open roles listing', () => {
             .analyze();
         expect(results.violations).toEqual([]);
     });
+
+    test('filters roles by department', async ({ page }) => {
+        await page.goto('/');
+        await page.getByTestId('department-filter').selectOption('Finance');
+
+        await expect(page.locator('[data-testid="role-card"]:not([hidden])')).toHaveCount(2);
+        await expect(page.getByText('Financial Analyst', { exact: true })).toBeVisible();
+        await expect(page.getByText('Financial Reconciliation Specialist', { exact: true })).toBeVisible();
+    });
+
+    test('filters roles by location', async ({ page }) => {
+        await page.goto('/');
+        await page.getByTestId('location-filter').selectOption('Woodinville, WA, USA');
+
+        await expect(page.locator('[data-testid="role-card"]:not([hidden])')).toHaveCount(3);
+        const visibleLocations = page.locator(
+            '[data-testid="role-card"]:not([hidden]) [data-testid="role-location"]',
+        );
+        await expect(visibleLocations).toHaveCount(3);
+        for (const location of await visibleLocations.allTextContents()) {
+            expect(location).toBe('Woodinville, WA, USA');
+        }
+    });
+
+    test('combines department and location filters', async ({ page }) => {
+        await page.goto('/');
+        await page.getByTestId('department-filter').selectOption('Technology');
+        await page.getByTestId('location-filter').selectOption('Remote (US & Canada)');
+
+        await expect(page.locator('[data-testid="role-card"]:not([hidden])')).toHaveCount(2);
+    });
+
+    test('reset restores all roles', async ({ page }) => {
+        await page.goto('/');
+        await page.getByTestId('department-filter').selectOption('Technology');
+        await page.getByTestId('location-filter').selectOption('Helsinki, Finland');
+        await expect(page.getByTestId('filter-empty-state')).toBeVisible();
+
+        await page.getByTestId('filter-reset').click();
+
+        await expect(page.getByTestId('department-filter')).toHaveValue('');
+        await expect(page.getByTestId('location-filter')).toHaveValue('');
+        await expect(page.locator('[data-testid="role-card"]:not([hidden])')).toHaveCount(
+            expectedRoleCount,
+        );
+        await expect(page.getByTestId('filter-empty-state')).toBeHidden();
+    });
+
+    test('shows an empty state when filters have no match', async ({ page }) => {
+        await page.goto('/');
+        await page.getByTestId('department-filter').selectOption('Technology');
+        await page.getByTestId('location-filter').selectOption('Helsinki, Finland');
+
+        await expect(page.getByTestId('filter-empty-state')).toBeVisible();
+        await expect(page.getByTestId('empty-state-text')).toHaveText(
+            'No roles match these filters. Try a different department or location.',
+        );
+        await expect(page.locator('[data-testid="role-card"]:not([hidden])')).toHaveCount(0);
+    });
 });
