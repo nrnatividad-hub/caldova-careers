@@ -7,6 +7,9 @@
  */
 import type { Job } from '../types/job';
 
+/** A filter value that imposes no department or location restriction. */
+export const ALL_FILTER_VALUE = '';
+
 /** Return jobs sorted by posted date, newest first (does not mutate input). */
 export function sortByNewest(jobs: Job[]): Job[] {
     return [...jobs].sort(
@@ -29,4 +32,34 @@ export function formatPostedDate(iso: string): string {
         day: 'numeric',
         timeZone: 'UTC',
     });
+}
+
+/** Return unique departments in alphabetical order. */
+export function getDepartments(jobs: Job[]): string[] {
+    return [...new Set(jobs.map((job) => job.department))].sort((a, b) =>
+        a.localeCompare(b),
+    );
+}
+
+/** Return unique locations in alphabetical order. */
+export function getLocations(jobs: Job[]): string[] {
+    return [...new Set(jobs.map((job) => job.location))].sort((a, b) =>
+        a.localeCompare(b),
+    );
+}
+
+/**
+ * Filter jobs by department and location.
+ * Empty filter values do not restrict that dimension.
+ */
+export function filterJobs(
+    jobs: Job[],
+    department: string = ALL_FILTER_VALUE,
+    location: string = ALL_FILTER_VALUE,
+): Job[] {
+    return jobs.filter(
+        (job) =>
+            (department === ALL_FILTER_VALUE || job.department === department) &&
+            (location === ALL_FILTER_VALUE || job.location === location),
+    );
 }
